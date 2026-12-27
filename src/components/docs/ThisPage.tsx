@@ -1,86 +1,75 @@
 import { $, component$, useOnDocument, useSignal } from '@qwik.dev/core';
 import { useContent, useDocumentHead } from '@qwik.dev/router';
 import AlertCircle from 'lucide-icons-qwik/icons/AlertCircle';
+import Edit from 'lucide-icons-qwik/icons/Edit';
 import Clock from 'lucide-icons-qwik/icons/Clock';
+import User from 'lucide-icons-qwik/icons/User';
 
-const formatDate = (dateStr?: string): string => {
-  if (!dateStr) return 'Unknown';
-
-  try {
-    const date = new Date(dateStr);
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
-  } catch {
-    return 'Unknown';
-  }
+const formatDate = (value?: string) => {
+  if (!value) return;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return;
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
 };
 
-export const OnThisPage = component$(({ readOnly }: { readOnly?: boolean }) => {
+export const OnThisPage = component$(({ source }: { source?: string }) => {
   const { headings } = useContent();
   const contentHeadings = headings?.filter((h) => h.level <= 3) || [];
-  const { frontmatter } = useDocumentHead();
+  const { frontmatter, meta } = useDocumentHead();
   const created = formatDate(frontmatter.date_created as string | undefined);
   const updated = formatDate(frontmatter.last_updated as string | undefined);
-
-  const useActiveItem = (itemIds: string[]) => {
-    const activeId = useSignal<string | null>(null);
-    useOnDocument(
-      'scroll',
-      $(() => {
-        const observer = new IntersectionObserver(
-          (entries) => {
-            entries.forEach((entry) => {
-              if (entry.isIntersecting) {
-                activeId.value = entry.target.id;
-              }
-            });
-          },
-          { rootMargin: '0% 0% -80% 0%' }
-        );
-
-        itemIds.forEach((id) => {
-          const element = document.getElementById(id);
-          if (element) {
-            observer.observe(element);
-          }
-        });
-
-        return () => {
-          itemIds.forEach((id) => {
-            const element = document.getElementById(id);
-            if (element) {
-              observer.unobserve(element);
-            }
-          });
-        };
-      })
-    );
-
-    return activeId;
-  };
-
-  const activeId = useActiveItem(contentHeadings.map((h) => h.id));
+  const author = meta.find((m) => m.name === 'author')?.content;
+  const activeId = useSignal<string>();
+  useOnDocument(
+    'scroll',
+    $(() => {
+      // Near the end of a short article, an anchor cannot always scroll up
+      // to the sticky navigation. Keep the linked section highlighted.
+      const atEnd =
+        window.scrollY + window.innerHeight >=
+        document.documentElement.scrollHeight - 1;
+      const fragment = window.location.hash.slice(1);
+      if (atEnd && contentHeadings.some(({ id }) => id === fragment)) {
+        activeId.value = fragment;
+        return;
+      }
+      let active: string | undefined;
+      for (let index = contentHeadings.length - 1; index >= 0; index--) {
+        const { id } = contentHeadings[index];
+        const heading = document.getElementById(id);
+        if (heading && heading.getBoundingClientRect().top <= 104) {
+          active = id;
+          break;
+        }
+      }
+      activeId.value = active;
+    })
+  );
 
   return (
-    <aside class="markdown lum-card sticky top-24 hidden max-h-[calc(100dvh-6rem)] w-64 min-w-0 overflow-y-auto rounded-none border-y-0 border-r-0 bg-transparent px-4 pt-0 pb-4 xl:flex">
-      {contentHeadings.length > 0 ? (
+    <aside
+      aria-label="Page information"
+      class="lum-card lum-grad-bg-gray-900/50 markdown fixed inset-y-24 right-12 z-40 hidden w-1/6 overflow-y-auto overscroll-contain px-4 py-4 wrap-break-word backdrop-blur-lg xl:flex"
+    >
+      {contentHeadings.length > 0 && (
         <>
-          <h6 class="border-b border-b-gray-700 py-3">On this page</h6>
-          <div class="relative flex min-h-0 shrink-0 flex-col gap-2">
+          <h6 class="border-b border-gray-700 pb-3">On this page</h6>
+          <div class="flex shrink-0 flex-col gap-2">
             {contentHeadings.map((h) => (
               <a
                 key={h.id}
                 href={`#${h.id}`}
+                aria-current={activeId.value === h.id ? 'location' : undefined}
                 class={{
-                  'lum-btn lum-bg-transparent text-left text-ellipsis whitespace-normal': true,
+                  'lum-btn lum-bg-transparent lum-btn-p-1 justify-start text-left whitespace-normal': true,
                   'text-lum-accent!': activeId.value === h.id,
-                  'text-xl font-bold': h.level == 1,
-                  'text-lg font-medium': h.level == 2,
-                  'text-base font-normal': h.level == 3,
-                  'lum-btn-p-1': true,
+                  'text-lg font-bold': h.level === 1,
+                  'text-base font-medium': h.level === 2,
+                  'text-sm': h.level >= 3,
                 }}
               >
                 {h.text}
@@ -88,37 +77,52 @@ export const OnThisPage = component$(({ readOnly }: { readOnly?: boolean }) => {
             ))}
           </div>
         </>
-      ) : null}
-
-      {!readOnly && (
-        <>
-          <h6 class="border-b border-b-gray-700 py-3">More</h6>
-          <div class="flex flex-col gap-2">
-            <a
-              class="lum-btn lum-bg-transparent text-ellipsis"
-              href="https://github.com/saboooor/Dimensions/issues/new/choose"
-              rel="noopener"
-              target="_blank"
-            >
-              <AlertCircle size={20} />
-              <span>Create an issue</span>
-            </a>
-            <div class="lum-btn lum-bg-transparent hover:lum-bg-transparent text-lum-text-secondary text-left text-ellipsis">
-              <Clock size={20} />
-              <span>
-                Created:
-                <br />
-                {created}
-              </span>
-            </div>
-          </div>
-        </>
       )}
-      {updated !== 'Unknown' && updated !== created && (
-        <div class="lum-btn lum-bg-transparent hover:lum-bg-transparent text-lum-text-secondary text-left text-ellipsis">
-          <Clock size={20} />
+
+      <h6 class="border-b border-gray-700 py-3">More</h6>
+      <div class="flex shrink-0 flex-col gap-2">
+        {source && (
+          <a
+            class="lum-btn lum-bg-transparent justify-start whitespace-normal"
+            href={`https://github.com/saboooor/saboooor/edit/qwik-v2/src/routes${source}`}
+            rel="noopener"
+            target="_blank"
+          >
+            <Edit size={20} class="shrink-0" />
+            <span>Edit this Page</span>
+          </a>
+        )}
+        <a
+          class="lum-btn lum-bg-transparent justify-start whitespace-normal"
+          href="https://github.com/saboooor/saboooor/issues/new/choose"
+          rel="noopener"
+          target="_blank"
+        >
+          <AlertCircle size={20} class="shrink-0" />
+          <span>Create an issue</span>
+        </a>
+        {author && (
+          <div class="text-lum-text-secondary flex items-center gap-2 text-sm">
+            <User size={18} class="shrink-0" />
+            <span>Created by {author}</span>
+          </div>
+        )}
+        {created && (
+          <div class="text-lum-text-secondary flex items-center gap-2 text-sm">
+            <Clock size={18} class="shrink-0" />
+            <span>
+              Created
+              <br />
+              {created}
+            </span>
+          </div>
+        )}
+      </div>
+      {updated && updated !== created && (
+        <div class="text-lum-text-secondary flex items-center gap-2 text-sm">
+          <Clock size={18} class="shrink-0" />
           <span>
-            Last Updated:
+            Last updated
             <br />
             {updated}
           </span>
