@@ -99,8 +99,10 @@ html {
   }
 }
 
-.hand-wave {
-  animation: hand-wave 500ms ease-in-out infinite;
+@media (prefers-reduced-motion: no-preference) {
+  .hand-wave {
+    animation: hand-wave 500ms ease-in-out infinite;
+  }
 }
 
 .shadow-outline {
