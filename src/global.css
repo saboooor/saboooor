@@ -65,7 +65,6 @@ html {
 }
 
 * {
-  scroll-behavior: smooth;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
@@ -99,7 +98,18 @@ html {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .animate-out,
+  .animate-bounce {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  * {
+    scroll-behavior: smooth;
+  }
   .hand-wave {
     animation: hand-wave 500ms ease-in-out infinite;
   }

@@ -96,8 +96,11 @@ export default component$(() => {
                     event.target instanceof Element &&
                     event.target.matches(':focus-visible')
                   ) {
-                    card.scrollIntoView({
-                      block: 'nearest',
+                    // A tall card can straddle both edges while its links are below the viewport.
+                    const tall = card.offsetHeight > window.innerHeight;
+                    const target = tall ? event.target : card;
+                    target.scrollIntoView({
+                      block: tall ? 'center' : 'nearest',
                       inline: 'nearest',
                       behavior: 'instant',
                     });
