@@ -1,16 +1,12 @@
-import type { DrizzleD1Database } from 'drizzle-orm/d1';
-import type * as DatabaseSchema from '../../drizzle/schema';
+import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
+import * as DatabaseSchema from '../../drizzle/schema';
 
 export * from '../../drizzle/schema';
 export type AppDatabase = DrizzleD1Database<typeof DatabaseSchema>;
 
-let db: AppDatabase | undefined;
-export function getDB() {
-  if (!db) throw new Error('DB not set');
-  return db;
-}
-export async function initializeDbIfNeeded(
-  factory: () => Promise<AppDatabase>
-) {
-  if (!db) db = await factory();
+// Worker modules can outlive a request and its bindings.
+export function getDB(env?: Pick<Env, 'music'>) {
+  return env?.music
+    ? drizzle(env.music, { schema: DatabaseSchema })
+    : undefined;
 }

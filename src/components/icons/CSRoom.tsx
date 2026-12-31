@@ -1,12 +1,14 @@
-import { component$ } from '@qwik.dev/core';
+import { component$, type PropsOf } from '@qwik.dev/core';
 
-export default component$((props: any) => (
+type IconProps = PropsOf<'svg'> & { size?: number };
+
+export default component$<IconProps>(({ size, ...props }) => (
   <svg
     {...props}
     xmlns="http://www.w3.org/2000/svg"
     viewBox="0 0 24 24"
-    width={props.size}
-    height={props.size}
+    width={size}
+    height={size}
   >
     <defs>
       <linearGradient id="csroom-fold" x1="0" x2="1" y1="0" y2="1">

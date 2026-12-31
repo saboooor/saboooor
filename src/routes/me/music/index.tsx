@@ -4,7 +4,12 @@ import type { MusicActivity } from '~/components/Activity/LastMusic';
 import { component$, useContext, useSignal } from '@qwik.dev/core';
 import { DocumentHead } from '@qwik.dev/router';
 import ActivityCard, { ExpandedCard } from '~/components/Activity/ActivityCard';
-import { musicDate, musicIdentity } from '~/components/Activity/LastMusic';
+import { musicDate } from '~/components/Activity/LastMusic';
+import {
+  findMusicPlay,
+  groupMusicHistory,
+  mergeMusicHistory,
+} from '~/components/Activity/MusicHistory';
 import {
   DiscordContext,
   LastMusicContext,
@@ -22,39 +27,15 @@ export default component$(() => {
   const more = useSignal(true);
   const error = useSignal('');
   const musicActivity =
-    discord.value?.activities.find((activity: any) => activity.type === 2) ||
+    discord.value?.activities.find((activity) => activity.type === 2) ||
     lastMusic.value;
 
-  const latestPlay = history.value.find(
-    (play) => musicIdentity(play.activity) === musicIdentity(musicActivity)
+  const latestPlay = findMusicPlay(
+    musicActivity,
+    history.value,
+    mostPlayed.value
   );
-  const days = new Map<string, typeof history.value>();
-  const dateFormatter = new Intl.DateTimeFormat('en-CA', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-  const hourFormatter = new Intl.DateTimeFormat('en-CA', {
-    hour: 'numeric',
-    timeZone: 'UTC',
-  });
-  for (const play of history.value) {
-    if (musicIdentity(play.activity) === musicIdentity(musicActivity)) continue;
-    const date = dateFormatter.format(play.caughtAt);
-    days.set(date, [...(days.get(date) || []), play]);
-  }
-  const groups = new Map<string, typeof history.value>();
-  for (const [date, plays] of days) {
-    if (plays.length <= 6) {
-      groups.set(date, plays);
-      continue;
-    }
-    for (const play of plays) {
-      const hour = `${date} · ${hourFormatter.format(play.caughtAt)}`;
-      groups.set(hour, [...(groups.get(hour) || []), play]);
-    }
-  }
+  const groups = groupMusicHistory(history.value, latestPlay);
 
   return (
     <>
@@ -99,6 +80,7 @@ export default component$(() => {
               I've been seen on this very website playing these songs 👀 I think
               my music taste is pretty good if I say so myself :p
             </h3>
+            <p class="text-sm text-gray-400">Dates and times are in UTC.</p>
             {Array.from(groups, ([date, plays]) => (
               <div key={date} class="flex flex-col gap-3">
                 <h3 class="text-lg font-bold">{date}</h3>
@@ -122,6 +104,7 @@ export default component$(() => {
                 class="lum-btn lum-bg-gray-900/50 rounded-lum-4 self-center"
                 disabled={loading.value}
                 onClick$={async () => {
+                  if (loading.value || !more.value) return;
                   loading.value = true;
                   error.value = '';
                   try {
@@ -130,7 +113,7 @@ export default component$(() => {
                         history.value[history.value.length - 1].caughtAt
                       )
                     );
-                    history.value = [...history.value, ...entries];
+                    history.value = mergeMusicHistory(history.value, entries);
                     more.value = entries.length > 0;
                   } catch {
                     error.value = 'Unable to load older songs. Try again.';

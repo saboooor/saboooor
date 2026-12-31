@@ -1,4 +1,5 @@
-import { getDB } from '~/util/db';
+import { getDB, type AppDatabase } from '~/util/db';
+import { mergeMusicHistory } from '~/components/Activity/MusicHistory';
 import {
   component$,
   createContextId,
@@ -13,75 +14,71 @@ import {
   musicSessionIdentity,
   catchMusic,
   musicHistory,
+  musicDay,
   type MusicPlay,
   type MusicActivity,
 } from '~/components/Activity/LastMusic';
 import {
   connectLanyardSocket,
   getLanyardData,
+  isSafariBrowser,
+  type Presence,
 } from '~/components/Activity/Lanyard';
 import Footer from '~/components/Footer';
 import Banner from '~/components/Banner';
 import { Nav } from '~/components/Nav';
 
-export const useData = routeLoader$(async ({ request, platform }) => {
-  const isSafari = request.headers.get('user-agent')?.includes('Safari');
-  const lanyard = await getLanyardData(isSafari);
-  let history: MusicPlay[] = [];
-  let mostPlayed: MusicPlay[] = [];
-  const db = (platform.env as Env | undefined)?.music ? getDB() : undefined;
+async function loadMusic(db: AppDatabase, current?: MusicActivity) {
   try {
-    if (db) {
-      await catchMusic(
-        db,
-        lanyard?.activities.find(
-          (activity: MusicActivity) => activity.type === 2
-        )
-      );
-      history = await musicHistory(db);
-      mostPlayed = await musicHistory(db, undefined, true);
-    }
+    await catchMusic(db, current);
   } catch (error) {
-    console.error('Unable to load music history:', error);
+    // Previously recorded dates remain useful even if the new play failed.
+    console.error('Unable to record current activity:', error);
   }
-  return {
-    lanyard,
-    lastMusic: history[0]?.activity || null,
-    history,
-    mostPlayed,
-  };
-});
+  const [day, mostPlayed] = await Promise.all([
+    musicDay(db),
+    musicHistory(db, undefined, true),
+  ]);
+  return { ...day, mostPlayed };
+}
 
-export const loadMostPlayedMusic = server$(async function () {
-  const db = (this.platform.env as Env | undefined)?.music
-    ? getDB()
-    : undefined;
-  return db ? musicHistory(db, undefined, true) : [];
+export const useData = routeLoader$(async ({ request, platform }) => {
+  const isSafari = isSafariBrowser(request.headers.get('user-agent') ?? '');
+  const lanyard = await getLanyardData(isSafari);
+  const db = getDB(platform.env as Env | undefined);
+  if (db) {
+    try {
+      const snapshot = await loadMusic(
+        db,
+        lanyard?.activities.find((activity) => activity.type === 2)
+      );
+      return { lanyard, ...snapshot };
+    } catch (error) {
+      console.error('Unable to load music history:', error);
+    }
+  }
+  return { lanyard, lastMusic: null, history: [], mostPlayed: [] };
 });
 
 export const refreshLastMusic = server$(async function () {
-  const db = (this.platform.env as Env | undefined)?.music
-    ? getDB()
-    : undefined;
-  if (!db) return [];
+  const db = getDB(this.platform.env as Env | undefined);
+  if (!db) return null;
   const lanyard = await getLanyardData();
-  await catchMusic(
+  return loadMusic(
     db,
-    lanyard?.activities.find((activity: MusicActivity) => activity.type === 2)
+    lanyard?.activities.find((activity) => activity.type === 2)
   );
-  return musicHistory(db);
 });
 
 export const loadOlderMusic = server$(async function (before: string) {
   if (typeof before !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(before))
     throw new Error('Invalid history cursor');
-  const db = (this.platform.env as Env | undefined)?.music
-    ? getDB()
-    : undefined;
+  const db = getDB(this.platform.env as Env | undefined);
   return db ? musicHistory(db, before) : [];
 });
 
-export const DiscordContext = createContextId<Signal<any>>('discord-context');
+export const DiscordContext =
+  createContextId<Signal<Presence | null>>('discord-context');
 export const LastMusicContext =
   createContextId<Signal<MusicActivity | null>>('last-music-context');
 export const MusicHistoryContext = createContextId<Signal<MusicPlay[]>>(
@@ -101,7 +98,7 @@ export default component$(() => {
       mostPlayed: savedMostPlayed,
     },
   } = useData();
-  const discord = useSignal<any>(lanyard);
+  const discord = useSignal<Presence | null>(lanyard);
   useContextProvider(DiscordContext, discord);
   const lastMusic = useSignal(savedMusic);
   useContextProvider(LastMusicContext, lastMusic);
@@ -131,41 +128,46 @@ export default component$(() => {
           (activity: MusicActivity) => activity.type === 2
         )
       );
-      cleanup(
-        connectLanyardSocket(
-          '249638347306303499',
-          (d: any) => {
-            if (!d.success) return console.error(d.error);
-            console.log(d.data);
-            discord.value = d.data;
-            const current = d.data.activities.find(
-              (activity: MusicActivity) => activity.type === 2
-            );
-            const identity = musicSessionIdentity(current);
-            if (identity && identity !== previousSong) {
-              lastMusic.value = {
-                ...current,
-                timestamps: undefined,
-                lastPlayed: true,
-              };
-              void refreshLastMusic()
-                .then(async (entries) => {
-                  history.value = entries;
-                  mostPlayed.value = await loadMostPlayedMusic();
-                  if (entries[0]) lastMusic.value = entries[0].activity;
-                })
-                .catch((error: unknown) => {
-                  console.error('Unable to save last played song:', error);
-                });
-            }
-            previousSong = identity;
-          },
-          (error: string) => {
-            console.error('Error connecting to Lanyard WebSocket:', error);
-          },
-          discord.value?.isSafari
-        )
+      let refreshId = 0;
+      const disconnect = connectLanyardSocket(
+        '249638347306303499',
+        (data) => {
+          discord.value = data;
+          const current = data.activities.find(
+            (activity: MusicActivity) => activity.type === 2
+          );
+          const identity = musicSessionIdentity(current);
+          if (current && identity && identity !== previousSong) {
+            lastMusic.value = {
+              ...current,
+              timestamps: undefined,
+              lastPlayed: true,
+            };
+            const request = ++refreshId;
+            void refreshLastMusic()
+              .then((snapshot) => {
+                if (request !== refreshId || !snapshot) return;
+                history.value = mergeMusicHistory(
+                  history.value,
+                  snapshot.history
+                );
+                mostPlayed.value = snapshot.mostPlayed;
+              })
+              .catch((error: unknown) => {
+                console.error('Unable to save last played song:', error);
+              });
+          }
+          previousSong = identity;
+        },
+        (error: string) => {
+          console.error('Error connecting to Lanyard WebSocket:', error);
+        },
+        discord.value?.isSafari ?? isSafariBrowser(navigator.userAgent)
       );
+      cleanup(() => {
+        refreshId++;
+        disconnect();
+      });
     },
     { strategy: 'document-ready' }
   );

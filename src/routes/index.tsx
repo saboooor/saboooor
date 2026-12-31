@@ -1,4 +1,5 @@
 import { component$, useContext, useSignal } from '@qwik.dev/core';
+import CustomStatus from '~/components/Activity/CustomStatus';
 import { DocumentHead, server$ } from '@qwik.dev/router';
 import ChevronDown from 'lucide-icons-qwik/icons/ChevronDown';
 import FileText from 'lucide-icons-qwik/icons/FileText';
@@ -45,9 +46,6 @@ export const addWave = server$(async function addWave() {
 export default component$(() => {
   const waves = useSignal(undefined as number | undefined);
   const discord = useContext(DiscordContext);
-  const customStatus = discord.value?.activities.find(
-    (activity: any) => activity.type === 4
-  );
 
   return (
     <>
@@ -105,35 +103,7 @@ export default component$(() => {
               </span>
             </p>
 
-            {customStatus?.state && !customStatus?.state.startsWith('♡') && (
-              <p class="text-lum-text-secondary animate-in fade-in slide-in-from-top-5 flex items-center gap-2 font-semibold duration-950 text-shadow-black/50 text-shadow-lg">
-                {customStatus.emoji && (
-                  <span class="relative">
-                    <img
-                      src={
-                        'https://cdn.discordapp.com/emojis/' +
-                        customStatus.emoji.id
-                      }
-                      class="animate-ping opacity-20"
-                      alt={customStatus.emoji.name}
-                      width={20}
-                      height={20}
-                    />
-                    <img
-                      src={
-                        'https://cdn.discordapp.com/emojis/' +
-                        customStatus.emoji.id
-                      }
-                      class="absolute top-0"
-                      alt={customStatus.emoji.name}
-                      width={20}
-                      height={20}
-                    />
-                  </span>
-                )}
-                {customStatus.state}
-              </p>
-            )}
+            <CustomStatus class="text-lum-text-secondary animate-in fade-in slide-in-from-top-5 flex items-center gap-2 font-semibold duration-950 text-shadow-black/50 text-shadow-lg" />
 
             <div class="flex">
               <a
@@ -191,7 +161,7 @@ export default component$(() => {
             </div>
           </div>
           <div class="flex flex-row flex-wrap justify-evenly gap-2">
-            {discord.value?.activities.map((activity: any) => {
+            {discord.value?.activities.map((activity) => {
               if (activity.type === 4) return;
               return <ActivityCard key={activity.id} activity={activity} />;
             })}

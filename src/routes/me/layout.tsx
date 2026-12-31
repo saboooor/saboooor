@@ -14,6 +14,7 @@ export default component$(() => {
   const hidden = useSignal(false);
   const onMusicPage = /^\/me\/music(?:\/|$)/.test(loc.url.pathname);
   const activities: MusicActivity[] = discord.value?.activities || [];
+  const avatar = discord.value?.discord_user.avatar;
   const visibleActivities = activities.filter(
     (activity) => activity.type !== 4 && !(onMusicPage && activity.type === 2)
   );
@@ -30,7 +31,11 @@ export default component$(() => {
           <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-2">
             <div class="rounded-lum-4 lum-grad-bg-yellow-950/0 relative h-16 w-16">
               <img
-                src={`https://cdn.discordapp.com/avatars/249638347306303499/${discord.value?.discord_user?.avatar}.png?size=128`}
+                src={
+                  avatar
+                    ? `https://cdn.discordapp.com/avatars/249638347306303499/${avatar}.png?size=128`
+                    : 'https://avatars.githubusercontent.com/u/42164502'
+                }
                 alt="Saboor's avatar"
                 width={64}
                 height={64}

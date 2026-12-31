@@ -9,15 +9,15 @@ export default component$<{ play: MusicPlay; hideDate?: boolean }>(
           <p class="text-nowrap">
             <time dateTime={new Date(play.caughtAt).toISOString()}>
               {new Intl.DateTimeFormat('en-CA', {
-                dateStyle: undefined,
                 timeStyle: 'short',
+                timeZone: 'UTC',
               }).format(play.caughtAt)}{' '}
             </time>
           </p>
         )}
         <span
           class="text-nowrap tabular-nums"
-          aria-label={`${play.plays} times played`}
+          aria-label={`${play.plays} ${play.plays === 1 ? 'play' : 'plays'}`}
         >
           {play.plays} {play.plays === 1 ? 'play' : 'plays'}
         </span>

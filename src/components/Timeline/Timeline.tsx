@@ -12,7 +12,7 @@ export type TimelineItem = {
 };
 
 type Button = {
-  icon: Component<any>;
+  icon: Component<{ size?: number }>;
   title: string;
   href: string;
 };

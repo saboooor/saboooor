@@ -31,7 +31,7 @@ export type Project = {
 };
 
 type Button = {
-  icon: Component<any>;
+  icon: Component<{ size?: number }>;
   title: string;
   href: string;
 };

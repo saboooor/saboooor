@@ -1,13 +1,13 @@
 import { musicHead } from '~/util/musicHead';
 import { useData } from '~/routes/layout';
 import type { MusicActivity } from '~/components/Activity/LastMusic';
-import { component$, useContext, useSignal } from '@qwik.dev/core';
+import { component$, useSignal } from '@qwik.dev/core';
+import CustomStatus from '~/components/Activity/CustomStatus';
 import { DocumentHead, routeLoader$ } from '@qwik.dev/router';
 import { dailyJournalEntry, journalContent } from '~/content/journal';
 import Hand from 'lucide-icons-qwik/icons/Hand';
 import Socials from '~/components/Socials';
 import { addWave, messages } from '..';
-import { DiscordContext } from '../layout';
 import Banner from '~/components/Banner';
 
 export const useDailyJournal = routeLoader$(() => dailyJournalEntry());
@@ -19,10 +19,6 @@ export default component$(() => {
     ? journalContent(journal.value.id)
     : undefined;
   const waves = useSignal(undefined as number | undefined);
-  const discord = useContext(DiscordContext);
-  const customStatus = discord.value?.activities.find(
-    (activity: any) => activity.type === 4
-  );
 
   return (
     <>
@@ -73,35 +69,7 @@ export default component$(() => {
             he • 21 • infp
           </p>
 
-          {customStatus?.state && !customStatus?.state.startsWith('♡') && (
-            <p class="animate-in fade-in slide-in-from-top-5 flex items-center gap-2 font-semibold text-gray-400 duration-950 text-shadow-black/50 text-shadow-lg">
-              {customStatus.emoji && (
-                <span class="relative">
-                  <img
-                    src={
-                      'https://cdn.discordapp.com/emojis/' +
-                      customStatus.emoji.id
-                    }
-                    class="animate-ping opacity-20"
-                    alt={customStatus.emoji.name}
-                    width={20}
-                    height={20}
-                  />
-                  <img
-                    src={
-                      'https://cdn.discordapp.com/emojis/' +
-                      customStatus.emoji.id
-                    }
-                    class="absolute top-0"
-                    alt={customStatus.emoji.name}
-                    width={20}
-                    height={20}
-                  />
-                </span>
-              )}
-              {customStatus.state}
-            </p>
-          )}
+          <CustomStatus class="animate-in fade-in slide-in-from-top-5 flex items-center gap-2 font-semibold text-gray-400 duration-950 text-shadow-black/50 text-shadow-lg" />
 
           <p class="animate-in slide-in-from-top-5 text-gray-400 duration-1250 md:text-lg">
             <b class="text-white">welcome to my personal website!</b>
@@ -128,7 +96,7 @@ export default component$(() => {
           aria-label="Daily journal gift"
           class={{
             'lum-card lum-grad-bg-gray-950/10 flex min-w-0 flex-col gap-4': true,
-            'p-0 overflow-hidden': !unwrapped.value,
+            'overflow-hidden p-0': !unwrapped.value,
             'md:p-12': unwrapped.value,
           }}
         >

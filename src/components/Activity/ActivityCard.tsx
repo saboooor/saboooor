@@ -16,12 +16,13 @@ import {
 import './ActivityCard.css';
 import MusicPreview from './MusicPreview';
 import MusicPlayDetails from './MusicPlayDetails';
-import { musicIdentity, type MusicPlay } from './LastMusic';
+import type { MusicActivity, MusicPlay } from './LastMusic';
+import { findMusicPlay } from './MusicHistory';
 
 import { squigglePath } from './ProgressWave';
 
 interface ActivityCardProps extends PropsOf<'div'> {
-  activity: any;
+  activity: MusicActivity;
   modalRef?: Signal<HTMLDialogElement | undefined>;
   fixedwidth?: boolean;
   compact?: boolean;
@@ -43,15 +44,10 @@ export default component$<ActivityCardProps>(
     const history = useContext(MusicHistoryContext);
     const mostPlayed = useContext(MostPlayedMusicContext);
     const musicPlay =
-      activity.type === 2
-        ? history.value.find(
-            (play) => musicIdentity(play.activity) === musicIdentity(activity)
-          ) ||
-          mostPlayed.value.find(
-            (play) => musicIdentity(play.activity) === musicIdentity(activity)
-          ) ||
-          suppliedPlay
-        : undefined;
+      suppliedPlay ??
+      (activity.type === 2
+        ? findMusicPlay(activity, history.value, mostPlayed.value)
+        : undefined);
     const activityType =
       activityTypes[activity.type as keyof typeof activityTypes];
     const modalRef = useSignal<HTMLDialogElement>();
@@ -63,8 +59,10 @@ export default component$<ActivityCardProps>(
         key={activity.id}
         class={{
           'lum-card lum-grad-bg-gray-950/80 rounded-lum-2 relative isolate flex-row justify-between p-2 transition-all duration-300': true,
-          'min-w-full flex-1 md:max-w-2/3 md:min-w-1/3': !fixedwidth,
-          'w-80': fixedwidth,
+          'min-w-full flex-1 md:max-w-2/3 md:min-w-1/3':
+            !fixedwidth && !compact,
+          'min-w-0 flex-1': !fixedwidth && compact,
+          'w-80 max-w-full': fixedwidth,
           ...getClassObject(Class),
         }}
         {...props}
@@ -75,19 +73,24 @@ export default component$<ActivityCardProps>(
             modalRef.value?.showModal();
             previewOpen.value = true;
           }}
-          aria-label={'Expand'}
+          aria-label={`Expand ${activity.details || activity.name}`}
+          aria-haspopup="dialog"
         />
         <div class="activity-art-background" aria-hidden="true">
-          <img
-            class={{
-              'activity-card-art absolute inset-0 -translate-y-1/3': true,
-              'animation-duration-[10s] animate-spin': !staticBackground,
-            }}
-            src={activity.assets?.large_image}
-            alt={activity.assets?.large_text}
-            width={400}
-            height={400}
-          />
+          {activity.assets?.large_image && (
+            <img
+              class={{
+                'activity-card-art absolute inset-0 -translate-y-1/3': true,
+                'motion-safe:animation-duration-[10s] motion-safe:animate-spin':
+                  !staticBackground,
+              }}
+              src={activity.assets.large_image}
+              role="presentation"
+              alt={activity.assets?.large_text || activity.name}
+              width={400}
+              height={400}
+            />
+          )}
           <div class="absolute inset-0 bg-gray-950/80" />
         </div>
         <div
@@ -109,7 +112,7 @@ export default component$<ActivityCardProps>(
         </div>
         <div
           class={{
-            'z-1 my-auto flex flex-row items-center gap-2': true,
+            'z-1 my-auto flex min-w-0 flex-row items-center gap-2': true,
           }}
         >
           {activity.assets?.large_image && (
@@ -138,7 +141,7 @@ export default component$<ActivityCardProps>(
               )}
             </div>
           )}
-          <div class="flex flex-1 flex-col text-xs">
+          <div class="flex min-w-0 flex-1 flex-col text-xs wrap-anywhere">
             {activity.details && (
               <p class="font-semibold">{activity.details}</p>
             )}
@@ -159,7 +162,7 @@ export default component$<ActivityCardProps>(
                 )}
                 {activity.timestamps?.end && !activity.timestamps?.start && (
                   <p class="text-violet-300/50">
-                    {convertTime(now.value - activity.timestamps.end)} left
+                    {convertTime(activity.timestamps.end - now.value)} left
                   </p>
                 )}
               </>
@@ -195,6 +198,7 @@ export default component$<ActivityCardProps>(
         )}
         <dialog
           ref={modalRef}
+          aria-label={activity.details || activity.name}
           onClose$={() => {
             previewOpen.value = false;
           }}
@@ -208,12 +212,14 @@ export default component$<ActivityCardProps>(
             'animate-out fade-out slide-in-from-top-8 duration-300': true,
           }}
         >
-          <ExpandedCard
-            activity={activity}
-            modalRef={modalRef}
-            previewOpen={previewOpen.value}
-            musicPlay={musicPlay}
-          />
+          {previewOpen.value && (
+            <ExpandedCard
+              activity={activity}
+              modalRef={modalRef}
+              previewOpen
+              musicPlay={musicPlay}
+            />
+          )}
         </dialog>
       </div>
     );
@@ -221,19 +227,7 @@ export default component$<ActivityCardProps>(
 );
 
 export const ExpandedCard = component$<ActivityCardProps>(
-  ({ activity, modalRef, previewOpen, musicPlay: suppliedPlay }) => {
-    const history = useContext(MusicHistoryContext);
-    const mostPlayed = useContext(MostPlayedMusicContext);
-    const musicPlay =
-      activity.type === 2
-        ? history.value.find(
-            (play) => musicIdentity(play.activity) === musicIdentity(activity)
-          ) ||
-          mostPlayed.value.find(
-            (play) => musicIdentity(play.activity) === musicIdentity(activity)
-          ) ||
-          suppliedPlay
-        : undefined;
+  ({ activity, modalRef, previewOpen, musicPlay }) => {
     const activityType =
       activityTypes[activity.type as keyof typeof activityTypes];
     const now = useContext(NowContext);
@@ -246,10 +240,9 @@ export const ExpandedCard = component$<ActivityCardProps>(
               <img
                 key={layer}
                 class={`activity-player-art activity-player-art-${layer}`}
-                src={activity.assets.large_image}
-                alt={
-                  activity.assets.large_text || 'Activity artwork background'
-                }
+                src={activity.assets?.large_image}
+                role="presentation"
+                alt={activity.assets?.large_text || activity.name}
                 width={640}
                 height={640}
               />
@@ -336,7 +329,7 @@ export const ExpandedCard = component$<ActivityCardProps>(
               )}
               {activity.timestamps?.end && !activity.timestamps?.start && (
                 <p class="mt-2 text-xs text-violet-200/70">
-                  {convertTime((now.value - activity.timestamps.end) * -1)} left
+                  {convertTime(activity.timestamps.end - now.value)} left
                 </p>
               )}
             </div>
@@ -364,10 +357,13 @@ export const ExpandedCard = component$<ActivityCardProps>(
                 </div>
                 <div class="mx-1 flex justify-between">
                   <p class="text-xs text-gray-400 tabular-nums">
-                    {convertTime(now.value - activity.timestamps.start)}
+                    {convertTime(
+                      Math.min(now.value, activity.timestamps.end) -
+                        activity.timestamps.start
+                    )}
                   </p>
                   <p class="text-xs text-gray-400 tabular-nums">
-                    {convertTime((now.value - activity.timestamps.end) * -1)}
+                    {convertTime(activity.timestamps.end - now.value)}
                   </p>
                 </div>
               </div>

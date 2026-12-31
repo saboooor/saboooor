@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { type AppDatabase } from '~/util/db';
+import { musicDays, musicSessions, type AppDatabase } from '~/util/db';
 
 export interface MusicActivity {
   id?: string;
@@ -52,31 +52,34 @@ export async function catchMusic(db: AppDatabase, current?: MusicActivity) {
     assets: current.assets,
     lastPlayed: true,
   };
-  const entry = JSON.stringify({
-    id,
-    activity,
-    caughtAt,
-    session: musicSessionIdentity(current),
-  });
-  // A playback start identifies a session across visitors and repeated detections.
-  // Without a start timestamp, only one play per song per UTC day is knowable.
-  const session = current.timestamps?.start
-    ? musicSessionIdentity(current)
-    : `${id}:${date}`;
-  await db.run(sql`
-    INSERT INTO music_sessions (session_key, song_key, activity_json, caught_at)
-    VALUES (${session}, ${id}, ${JSON.stringify(activity)}, ${caughtAt})
-    ON CONFLICT(session_key) DO NOTHING
-  `);
-  // One entry per song per day; duplicate detections never rewrite the day.
-  await db.run(sql`
-    INSERT INTO music_days (date, songs_json) VALUES (${date}, json_array(json(${entry})))
-    ON CONFLICT(date) DO UPDATE SET songs_json = json_insert(music_days.songs_json, '$[#]', json(${entry}))
-    WHERE NOT EXISTS (
-      SELECT 1 FROM json_each(music_days.songs_json)
-      WHERE json_extract(value, '$.id') = ${id}
-    )
-  `);
+  const session = musicSessionIdentity(current);
+  const entry = { id, activity, caughtAt, session };
+  // A session can be seen by several visitors. With no start time, count
+  // at most one play per UTC day. Either both records persist or neither does.
+  await db.batch([
+    db
+      .insert(musicSessions)
+      .values({
+        sessionKey: current.timestamps?.start ? session : `${id}:${date}`,
+        songKey: id,
+        activity,
+        caughtAt,
+      })
+      .onConflictDoNothing(),
+    db
+      .insert(musicDays)
+      .values({ date, songs: [entry] })
+      .onConflictDoUpdate({
+        target: musicDays.date,
+        set: {
+          songs: sql`json_insert(${musicDays.songs}, '$[#]', json(${JSON.stringify(entry)}))`,
+        },
+        setWhere: sql`NOT EXISTS (
+          SELECT 1 FROM json_each(${musicDays.songs})
+          WHERE json_extract(value, '$.id') = ${id}
+        )`,
+      }),
+  ]);
 }
 
 type StoredPlay = Pick<MusicPlay, 'id' | 'activity' | 'caughtAt'>;
@@ -100,27 +103,45 @@ export async function musicHistory(
     `);
     return rows.map((row) => ({
       ...row,
-      activity: { ...JSON.parse(row.activity), id: row.id },
+      activity: { ...(JSON.parse(row.activity) as MusicActivity), id: row.id },
     }));
   }
-  const days = await db.all<{ songs: string }>(sql`
-    SELECT songs_json AS songs FROM music_days
-    WHERE date < ${before || '9999-12-31'} ORDER BY date DESC LIMIT 1
+  return (await musicDay(db, before)).history;
+}
+
+// A repeated track keeps its first daily timestamp. Use the newest session
+// on that date to choose the featured track without changing the day's order.
+export async function musicDay(db: AppDatabase, before?: string) {
+  const rows = await db.all<{
+    play: string;
+    plays: number;
+    latest: number | null;
+  }>(sql`
+    WITH day AS (
+      SELECT date, songs_json FROM music_days
+      WHERE date < ${before || '9999-12-31'} ORDER BY date DESC LIMIT 1
+    )
+    SELECT item.value AS play, count(session.song_key) AS plays,
+      max(session.caught_at) FILTER (
+        WHERE session.caught_at < unixepoch(day.date, '+1 day') * 1000
+      ) AS latest
+    FROM day, json_each(day.songs_json) AS item
+    LEFT JOIN music_sessions AS session ON session.song_key = json_extract(item.value, '$.id')
+    GROUP BY item.key
+    ORDER BY json_extract(item.value, '$.caughtAt') DESC, item.key DESC
   `);
-  if (!days[0]) return [];
-  const plays = (JSON.parse(days[0].songs) as StoredPlay[]).sort(
-    (a, b) => b.caughtAt - a.caughtAt
-  );
-  const keys = JSON.stringify(plays.map((play) => play.id));
-  if (!plays.length) return [];
-  const totals = await db.all<{ id: string; plays: number }>(sql`
-    SELECT song_key AS id, count(*) AS plays
-    FROM music_sessions WHERE song_key IN (SELECT value FROM json_each(${keys})) GROUP BY song_key
-  `);
-  const counts = new Map(totals.map((row) => [row.id, row.plays]));
-  return plays.map((play) => ({
-    ...play,
-    activity: { ...play.activity, id: play.id },
-    plays: counts.get(play.id) || 0,
-  }));
+  const history: MusicPlay[] = [];
+  let lastMusic: MusicActivity | null = null;
+  let lastTime = -Infinity;
+  for (const row of rows) {
+    const { id, activity, caughtAt } = JSON.parse(row.play) as StoredPlay;
+    const saved = { ...activity, id };
+    history.push({ id, activity: saved, caughtAt, plays: row.plays });
+    const latest = Math.max(caughtAt, row.latest ?? caughtAt);
+    if (latest > lastTime) {
+      lastTime = latest;
+      lastMusic = saved;
+    }
+  }
+  return { history, lastMusic };
 }

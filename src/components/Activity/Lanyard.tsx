@@ -1,3 +1,4 @@
+import type { MusicActivity } from './LastMusic';
 import Gamepad from 'lucide-icons-qwik/icons/Gamepad';
 import Music from 'lucide-icons-qwik/icons/Music';
 import Radio from 'lucide-icons-qwik/icons/Radio';
@@ -29,230 +30,261 @@ export const activityTypes = {
 };
 
 export function convertTime(duration: number) {
-  let seconds: number | string = Math.floor((duration / 1000) % 60);
-  let minutes: number | string = Math.floor((duration / (1000 * 60)) % 60);
-  const hours: number | string = Math.floor((duration / (1000 * 60 * 60)) % 24);
+  const total = Number.isFinite(duration)
+    ? Math.max(0, Math.floor(duration / 1000))
+    : 0;
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = String(total % 60).padStart(2, '0');
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}`
+    : `${minutes}:${seconds}`;
+}
 
-  // pad seconds
-  seconds = seconds < 10 ? '0' + seconds : seconds;
+export interface Presence {
+  discord_user: { avatar?: string };
+  activities: (MusicActivity & { emoji?: { name: string; id?: string } })[];
+  isSafari: boolean;
+}
 
-  // if less than 1 hour, don't show hours
-  if (duration < 3600000) return minutes + ':' + seconds;
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
 
-  // pad minutes
-  minutes = minutes < 10 ? '0' + minutes : minutes;
+const text = (value: unknown) =>
+  typeof value === 'string' ? value : undefined;
 
-  return hours + ':' + minutes + ':' + seconds;
+export function isSafariBrowser(userAgent: string) {
+  return (
+    /Safari\//.test(userAgent) &&
+    !/Chrome|Chromium|CriOS|Edg|FxiOS|OPR|Android/.test(userAgent)
+  );
 }
 
 export function connectLanyardSocket(
   discordId: string,
-  onData: (data: any) => void,
+  onData: (data: Presence) => void,
   onError?: (error: string) => void,
-  isSafari?: boolean
+  isSafari = false
 ): () => void {
-  let ws: WebSocket | null = null;
-  let heartbeatInterval: NodeJS.Timeout | null = null;
-  let reconnectTimeout: NodeJS.Timeout | null = null;
-  let connectionTimeout: NodeJS.Timeout | null = null;
-  let isReconnecting = false;
-  let connectionAttempts = 0;
-  const MAX_RECONNECT_ATTEMPTS = 3;
+  let attempts = 0;
+  let stopped = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let close: (() => void) | undefined;
 
-  const connect = () => {
+  function reconnect() {
+    if (stopped) return;
+    if (attempts >= 3) {
+      onError?.('Unable to establish a presence connection');
+      return;
+    }
+    retry = setTimeout(connect, 5000);
+  }
+
+  function connect() {
+    if (stopped) return;
+    attempts++;
+    let socket: WebSocket;
     try {
-      // Don't try to reconnect indefinitely
-      if (connectionAttempts >= MAX_RECONNECT_ATTEMPTS) {
-        console.log('Max reconnection attempts reached, giving up');
-        onError?.(
-          'Failed to establish WebSocket connection after multiple attempts'
-        );
+      socket = new WebSocket('wss://lanyard.twink.forsale/socket');
+    } catch {
+      reconnect();
+      return;
+    }
+
+    // Timers always belong to this particular connection. A previous socket's
+    // deadline must never close its replacement.
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let closed = false;
+    const deadline = setTimeout(() => {
+      retryConnection();
+      onError?.('Timed out waiting for presence');
+    }, 10000);
+
+    function dispose() {
+      if (closed) return;
+      closed = true;
+      clearTimeout(deadline);
+      clearInterval(heartbeat);
+      socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+      if (
+        socket.readyState === WebSocket.CONNECTING ||
+        socket.readyState === WebSocket.OPEN
+      )
+        socket.close();
+    }
+    function retryConnection() {
+      if (closed) return;
+      dispose();
+      reconnect();
+    }
+    close = dispose;
+    socket.onclose = socket.onerror = retryConnection;
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ op: 2, d: { subscribe_to_id: discordId } }));
+    };
+    socket.onmessage = (event) => {
+      if (typeof event.data !== 'string') return;
+      let message: unknown;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
         return;
       }
+      if (!isObject(message) || !isObject(message.d)) return;
+      if (message.op === 1) {
+        const ms = message.d.heartbeat_interval;
+        if (
+          typeof ms !== 'number' ||
+          !Number.isSafeInteger(ms) ||
+          ms <= 0 ||
+          ms > 2147483647
+        )
+          return;
+        clearInterval(heartbeat);
+        heartbeat = setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify({ op: 3 }));
+        }, ms);
+      } else if (
+        message.op === 0 &&
+        (message.t === 'INIT_STATE' || message.t === 'PRESENCE_UPDATE')
+      ) {
+        const data = parseLanyardData(message.d, isSafari);
+        if (!data) return;
+        // Opening the socket alone doesn't mean the subscription succeeded.
+        clearTimeout(deadline);
+        attempts = 0;
+        onData(data);
+      }
+    };
+  }
 
-      connectionAttempts++;
-      ws = new WebSocket('wss://lanyard.twink.forsale/socket');
-
-      // Set a connection timeout
-      connectionTimeout = setTimeout(() => {
-        if (ws && ws.readyState === WebSocket.CONNECTING) {
-          console.log('WebSocket connection timeout');
-          ws.close();
-          onError?.('WebSocket connection timed out');
-        }
-      }, 10000); // 10 second connection timeout
-
-      ws.onopen = () => {
-        console.log('Lanyard WebSocket connected');
-        connectionAttempts = 0; // Reset on successful connection
-
-        if (connectionTimeout) {
-          clearTimeout(connectionTimeout);
-          connectionTimeout = null;
-        }
-
-        // Subscribe to user
-        ws?.send(
-          JSON.stringify({
-            op: 2,
-            d: {
-              subscribe_to_id: discordId,
-            },
-          })
-        );
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const message = JSON.parse(event.data);
-
-          switch (message.op) {
-            case 1: // Hello
-              // Set up heartbeat
-              if (heartbeatInterval) clearInterval(heartbeatInterval);
-              heartbeatInterval = setInterval(() => {
-                ws?.send(JSON.stringify({ op: 3 }));
-              }, message.d.heartbeat_interval);
-              break;
-            case 0: // Event
-              if (
-                message.t === 'INIT_STATE' ||
-                message.t === 'PRESENCE_UPDATE'
-              ) {
-                // Check if discord_user data is missing
-                if (!message.d?.discord_user) {
-                  onData({
-                    success: false,
-                    error:
-                      'Discord user data not available. You need to either join the Lanyard Discord server (https://discord.gg/lanyard) or invite the Lanyard bot to your Discord server to use this feature.',
-                  });
-                  return;
-                }
-
-                parseLanyardData(message.d, isSafari);
-                onData({
-                  success: true,
-                  data: message.d,
-                });
-              }
-              break;
-          }
-        } catch (error) {
-          console.error('Error parsing WebSocket message:', error);
-        }
-      };
-
-      ws.onclose = () => {
-        console.log('Lanyard WebSocket disconnected');
-        if (heartbeatInterval) {
-          clearInterval(heartbeatInterval);
-          heartbeatInterval = null;
-        }
-
-        // Attempt to reconnect if not manually closed
-        if (!isReconnecting) {
-          isReconnecting = true;
-          reconnectTimeout = setTimeout(() => {
-            isReconnecting = false;
-            connect();
-          }, 5000);
-        }
-      };
-
-      ws.onerror = (error) => {
-        console.error('Lanyard WebSocket error:', error);
-        onError?.('WebSocket connection error');
-      };
-    } catch (error) {
-      console.error('Error connecting to Lanyard WebSocket:', error);
-      onError?.('Failed to connect to WebSocket');
-    }
-  };
-
-  // Initial connection
   connect();
-  // Return cleanup function
   return () => {
-    isReconnecting = true; // Prevent reconnection
-    connectionAttempts = MAX_RECONNECT_ATTEMPTS; // Prevent further attempts
-
-    if (heartbeatInterval) {
-      clearInterval(heartbeatInterval);
-    }
-    if (reconnectTimeout) {
-      clearTimeout(reconnectTimeout);
-    }
-    if (connectionTimeout) {
-      clearTimeout(connectionTimeout);
-    }
-    if (ws) {
-      ws.close();
-    }
+    stopped = true;
+    clearTimeout(retry);
+    close?.();
   };
 }
 
-export async function getLanyardData(isSafari = false) {
+export async function getLanyardData(
+  isSafari = false
+): Promise<Presence | null> {
   try {
-    const data = await fetch(
-      'https://lanyard.twink.forsale/v1/users/249638347306303499'
+    const response = await fetch(
+      'https://lanyard.twink.forsale/v1/users/249638347306303499',
+      { signal: AbortSignal.timeout(3000) }
     );
-    const json = (await data.json()) as any;
-    if (!json.success) throw new Error(json.error);
-
-    parseLanyardData(json.data, isSafari);
-
-    return { ...json.data, isSafari };
-  } catch (error) {
-    console.error('Error fetching Lanyard data:', error);
+    if (!response.ok) return null;
+    const json: unknown = await response.json();
+    return isObject(json) && json.success === true
+      ? parseLanyardData(json.data, isSafari)
+      : null;
+  } catch {
+    // Presence is optional on every route. Saved history remains available.
     return null;
   }
 }
 
-export function parseDiscordImageUrl(
-  image_id: string,
-  app_id?: string,
-  isSafari = false
-) {
-  // if the image is from rise, safari shits itself
-  if (
-    isSafari &&
-    image_id?.includes('rise.cider.sh') &&
-    (image_id?.includes('avif') || image_id?.includes('gif'))
-  )
-    return undefined;
-  return image_id.startsWith('mp:external')
-    ? `https://${image_id.split('https/')[1]}`
-    : image_id.startsWith('mp:')
-      ? `https://media.discordapp.net/${image_id.replace('mp:', '')}`
-      : image_id.startsWith('spotify:')
-        ? `https://i.scdn.co/image/${image_id.replace('spotify:', '')}`
-        : app_id
-          ? `https://cdn.discordapp.com/app-assets/${app_id}/${image_id}`
-          : image_id;
+function webUrl(value: unknown) {
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return;
+  try {
+    return new URL(value).href;
+  } catch {
+    return;
+  }
 }
 
-export function parseLanyardData(data: any, isSafari = false) {
-  // go through activities and parse asset links
-  data.activities.forEach((activity: any) => {
-    const app_id = activity.application_id;
+export function parseDiscordImageUrl(
+  image: string | undefined,
+  appId?: string,
+  isSafari = false
+) {
+  if (!image) return;
+  if (isSafari && image.includes('rise.cider.sh') && /avif|gif/.test(image))
+    return;
+  if (image.startsWith('mp:external')) {
+    const external = /^mp:external\/[^/]+\/(https?)\/(.+)$/.exec(image);
+    return external ? webUrl(`${external[1]}://${external[2]}`) : undefined;
+  }
+  if (image.startsWith('mp:'))
+    return webUrl(`https://media.discordapp.net/${image.slice(3)}`);
+  if (image.startsWith('spotify:'))
+    return webUrl(`https://i.scdn.co/image/${image.slice(8)}`);
+  if (/^https?:/i.test(image)) return webUrl(image);
+  if (appId && !image.includes(':'))
+    return webUrl(`https://cdn.discordapp.com/app-assets/${appId}/${image}`);
+  return;
+}
 
-    let large_image = activity.assets?.large_image;
-    if (large_image) {
-      large_image = parseDiscordImageUrl(large_image, app_id, isSafari);
-      activity.assets.large_image = large_image;
+function parseAssets(
+  raw: unknown,
+  appId: string | undefined,
+  isSafari: boolean
+) {
+  if (!isObject(raw)) return;
+  const large = parseDiscordImageUrl(text(raw.large_image), appId, isSafari);
+  const small = parseDiscordImageUrl(text(raw.small_image), appId, isSafari);
+  const assets: Record<string, string> = {};
+  const primary = large || small;
+  if (primary) assets.large_image = primary;
+  if (large && small) assets.small_image = small;
+  for (const key of ['large_text', 'small_text']) {
+    const field = text(raw[key]);
+    if (field) assets[key] = field;
+  }
+  const url = webUrl(raw.large_url);
+  if (url) assets.large_url = url;
+  return assets;
+}
+
+export function parseLanyardData(
+  data: unknown,
+  isSafari = false
+): Presence | null {
+  if (
+    !isObject(data) ||
+    !isObject(data.discord_user) ||
+    !Array.isArray(data.activities)
+  )
+    return null;
+  const activities: Presence['activities'] = [];
+  for (const raw of data.activities) {
+    if (
+      !isObject(raw) ||
+      typeof raw.name !== 'string' ||
+      typeof raw.type !== 'number'
+    )
+      continue;
+    const activity: Presence['activities'][number] = {
+      id: text(raw.id),
+      name: raw.name,
+      type: raw.type,
+      details: text(raw.details),
+      state: text(raw.state),
+      assets: parseAssets(raw.assets, text(raw.application_id), isSafari),
+    };
+    if (isObject(raw.emoji) && typeof raw.emoji.name === 'string') {
+      activity.emoji = { name: raw.emoji.name, id: text(raw.emoji.id) };
     }
-
-    let small_image = activity.assets?.small_image;
-    if (small_image) {
-      small_image = parseDiscordImageUrl(small_image, app_id, isSafari);
-      if (!large_image) {
-        activity.assets.large_image = small_image;
-        activity.assets.small_image = undefined;
-      } else {
-        activity.assets.small_image = small_image;
-      }
+    if (isObject(raw.timestamps)) {
+      const { start, end } = raw.timestamps;
+      const stamps: NonNullable<MusicActivity['timestamps']> = {};
+      if (typeof start === 'number' && Number.isFinite(start) && start > 0)
+        stamps.start = start;
+      if (
+        typeof end === 'number' &&
+        Number.isFinite(end) &&
+        end > (stamps.start ?? 0)
+      )
+        stamps.end = end;
+      if (stamps.start || stamps.end) activity.timestamps = stamps;
     }
-  });
-
-  return data;
+    activities.push(activity);
+  }
+  return {
+    discord_user: { avatar: text(data.discord_user.avatar) },
+    activities,
+    isSafari,
+  };
 }

@@ -2,7 +2,7 @@ import type { MusicActivity } from '~/components/Activity/LastMusic';
 
 const fallbackTitle = "Hi, I'm Saboor. (aka sab)";
 const description =
-  "See what's playing, preview songs, and like your favorites from the songs other people have caught me playing. I think my music taste is pretty good if I say so myself :p";
+  "See what's playing, browse my listening history, and check out my most played songs. I think my music taste is pretty good if I say so myself :p";
 const fallbackImage = 'https://avatars.githubusercontent.com/u/42164502';
 
 export function musicHead(
