@@ -9,30 +9,31 @@ import Play from 'lucide-icons-qwik/icons/Play';
 import Pause from 'lucide-icons-qwik/icons/Pause';
 import Volume2 from 'lucide-icons-qwik/icons/Volume2';
 import VolumeX from 'lucide-icons-qwik/icons/VolumeX';
+import { findPreview } from './PreviewSearch';
 import { connectPreview } from './PreviewPlayback';
 import { convertTime } from './Lanyard';
 import { squigglePath } from './ProgressWave';
 
-interface PreviewTrack {
-  trackName: string;
-  artistName: string;
-  previewUrl?: string;
-  trackViewUrl: string;
-}
+const messages = {
+  loading: 'Loading song preview…',
+  missing: 'No preview available.',
+  failed: 'Unable to load this preview.',
+  unplayable: 'Unable to play this preview.',
+};
 
-const normalize = (value: string) =>
-  value.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+type Preview =
+  | { status: keyof typeof messages }
+  | { status: 'ready'; url: string };
 
 export default component$<{
   title: string;
   artist: string;
   showProgress?: boolean;
 }>((props) => {
-  const preview = useSignal<PreviewTrack>();
-  const loading = useSignal(true);
+  const preview = useSignal<Preview>({ status: 'loading' });
+  const retry = useSignal(0);
   const audio = useSignal<HTMLAudioElement>();
   const playback = useStore({ playing: false, volume: 100, fade: 1 });
-  const playbackError = useSignal(false);
   const elapsed = useSignal(0);
   const duration = useSignal(0);
 
@@ -43,9 +44,10 @@ export default component$<{
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
-  useVisibleTask$(async ({ track, cleanup }) => {
+  useVisibleTask$(({ track, cleanup }) => {
     const title = track(() => props.title);
     const artist = track(() => props.artist);
+    track(() => retry.value);
 
     const controller = new AbortController();
     cleanup(() => {
@@ -53,50 +55,31 @@ export default component$<{
       audio.value?.pause();
     });
     audio.value?.pause();
-    preview.value = undefined;
+    preview.value = { status: 'loading' };
     playback.playing = false;
     elapsed.value = 0;
     duration.value = 0;
-    playbackError.value = false;
-    loading.value = true;
-    try {
-      const query = new URLSearchParams({
-        term: `${title} ${artist}`,
-        entity: 'song',
-        limit: '10',
-      });
-      const response = await fetch(
-        `https://itunes.apple.com/search?${query.toString()}`,
-        {
-          signal: controller.signal,
-        }
-      );
-      if (!response.ok) throw new Error('Preview search failed');
-      const data: { results: PreviewTrack[] } = await response.json();
-      const match = data.results.find(
-        (song) =>
-          song.previewUrl &&
-          normalize(song.trackName) === normalize(title) &&
-          (!artist ||
-            normalize(artist).includes(normalize(song.artistName)) ||
-            normalize(song.artistName).includes(normalize(artist)))
-      );
-      if (!controller.signal.aborted) preview.value = match;
-    } catch {
-      // Unavailable previews should not interrupt the activity modal.
-    } finally {
-      if (!controller.signal.aborted) loading.value = false;
-    }
+    void findPreview(title, artist, controller.signal).then(
+      (url) => {
+        if (!controller.signal.aborted)
+          preview.value = url
+            ? { status: 'ready', url }
+            : { status: 'missing' };
+      },
+      () => {
+        if (!controller.signal.aborted) preview.value = { status: 'failed' };
+      }
+    );
   });
 
   return (
     <div class="flex min-w-0 flex-col items-center gap-2">
-      {preview.value ? (
+      {preview.value.status === 'ready' ? (
         <>
           <audio
-            key={preview.value.previewUrl}
+            key={preview.value.url}
             ref={audio}
-            src={preview.value.previewUrl}
+            src={preview.value.url}
             volume={0}
             preload="none"
             class="hidden"
@@ -109,9 +92,11 @@ export default component$<{
                 ? player.duration
                 : 0;
             }}
-            onError$={() => {
-              playbackError.value = true;
-              playback.playing = false;
+            onError$={(_, player) => {
+              if (player === audio.value && player.isConnected) {
+                player.pause();
+                preview.value = { status: 'unplayable' };
+              }
             }}
           />
           {props.showProgress && (
@@ -154,7 +139,6 @@ export default component$<{
               type="button"
               class="lum-btn lum-bg-violet-500/20 rounded-lum-4 shrink-0 p-2 text-violet-200"
               aria-label={playback.playing ? 'Pause preview' : 'Play preview'}
-              disabled={playbackError.value}
               onClick$={async () => {
                 const player = audio.value;
                 if (!player || document.hidden) return;
@@ -162,8 +146,14 @@ export default component$<{
                 else {
                   try {
                     await player.play();
-                  } catch {
-                    playback.playing = false;
+                  } catch (error) {
+                    if (
+                      error instanceof DOMException &&
+                      error.name === 'AbortError'
+                    )
+                      return;
+                    if (player === audio.value && player.isConnected)
+                      preview.value = { status: 'unplayable' };
                   }
                 }
               }}
@@ -192,16 +182,25 @@ export default component$<{
               }}
             />
           </div>
-          {playbackError.value && (
-            <p role="status" class="text-xs text-gray-400">
-              Unable to play this preview.
-            </p>
-          )}
         </>
       ) : (
-        <p class="text-xs text-gray-400" role="status">
-          {loading.value ? 'Loading song preview…' : 'No preview available.'}
-        </p>
+        <>
+          <p class="text-xs text-gray-400" role="status">
+            {messages[preview.value.status]}
+          </p>
+          {(preview.value.status === 'failed' ||
+            preview.value.status === 'unplayable') && (
+            <button
+              type="button"
+              class="lum-btn lum-bg-violet-500/20 rounded-lum-4 p-2 text-xs text-violet-200"
+              onClick$={() => {
+                retry.value++;
+              }}
+            >
+              Retry preview
+            </button>
+          )}
+        </>
       )}
     </div>
   );

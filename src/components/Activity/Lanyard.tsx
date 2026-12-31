@@ -47,7 +47,7 @@ export interface Presence {
   isSafari: boolean;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const text = (value: unknown) =>
@@ -186,7 +186,7 @@ export async function getLanyardData(
   }
 }
 
-function webUrl(value: unknown) {
+export function webUrl(value: unknown) {
   if (typeof value !== 'string' || !/^https?:\/\//i.test(value)) return;
   try {
     return new URL(value).href;
