@@ -15,6 +15,7 @@ import {
 } from '~/routes/layout';
 import './ActivityCard.css';
 import MusicPreview from './MusicPreview';
+import { pausePreview } from './PreviewPlayback';
 import MusicPlayDetails from './MusicPlayDetails';
 import type { MusicActivity, MusicPlay } from './LastMusic';
 import { findMusicPlay } from './MusicHistory';
@@ -70,7 +71,10 @@ export default component$<ActivityCardProps>(
         <button
           class="lum-btn lum-bg-transparent hover:lum-bg-transparent active:lum-bg-transparent rounded-lum-2 absolute inset-0 z-10 cursor-pointer p-0 motion-safe:active:scale-100"
           onClick$={() => {
-            modalRef.value?.showModal();
+            const dialog = modalRef.value;
+            if (!dialog) return;
+            dialog.showModal();
+            pausePreview(dialog.ownerDocument);
             previewOpen.value = true;
           }}
           aria-label={`Expand ${activity.details || activity.name}`}
@@ -192,7 +196,7 @@ export default component$<ActivityCardProps>(
           </div>
         </div>
         {musicPlay && (
-          <div class="relative z-20">
+          <div class="relative">
             <MusicPlayDetails key={musicPlay.id} play={musicPlay} />
           </div>
         )}
@@ -206,7 +210,7 @@ export default component$<ActivityCardProps>(
             previewOpen.value = false;
           }}
           class={{
-            'activity-player-dialog text-lum-text m-auto hidden open:flex': true,
+            'activity-player-dialog text-lum-text m-auto hidden open:block': true,
             'w-[calc(100%-2rem)] max-w-2xl bg-transparent p-0 shadow-2xl': true,
             'open:animate-in open:fade-in open:slide-in-from-top-8 open:duration-300': true,
             'animate-out fade-out slide-in-from-top-8 duration-300': true,

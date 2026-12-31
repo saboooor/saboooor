@@ -1,9 +1,15 @@
-import { component$, useSignal, useVisibleTask$ } from '@qwik.dev/core';
+import {
+  component$,
+  useSignal,
+  useStore,
+  useVisibleTask$,
+} from '@qwik.dev/core';
 import { RangeInput } from '@luminescent/ui-qwik';
 import Play from 'lucide-icons-qwik/icons/Play';
 import Pause from 'lucide-icons-qwik/icons/Pause';
 import Volume2 from 'lucide-icons-qwik/icons/Volume2';
 import VolumeX from 'lucide-icons-qwik/icons/VolumeX';
+import { connectPreview } from './PreviewPlayback';
 import { convertTime } from './Lanyard';
 import { squigglePath } from './ProgressWave';
 
@@ -25,9 +31,7 @@ export default component$<{
   const preview = useSignal<PreviewTrack>();
   const loading = useSignal(true);
   const audio = useSignal<HTMLAudioElement>();
-  const playing = useSignal(false);
-  const volume = useSignal(100);
-  const fadeLevel = useSignal(1);
+  const playback = useStore({ playing: false, volume: 100, fade: 1 });
   const playbackError = useSignal(false);
   const elapsed = useSignal(0);
   const duration = useSignal(0);
@@ -35,63 +39,7 @@ export default component$<{
   // eslint-disable-next-line qwik/no-use-visible-task
   useVisibleTask$(({ track, cleanup }) => {
     const player = track(() => audio.value);
-    if (!player) return;
-
-    let frame: number | undefined;
-    const stopFade = () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
-    };
-    const fadeIn = () => {
-      stopFade();
-      if (document.hidden) {
-        player.pause();
-        playing.value = false;
-        return;
-      }
-      fadeLevel.value = 0;
-      player.volume = 0;
-      const start = performance.now();
-      const step = (time: number) => {
-        const progress = Math.min(1, (time - start) / 10000);
-        fadeLevel.value = progress;
-        player.volume = (volume.value / 100) * progress;
-        if (progress < 1) frame = requestAnimationFrame(step);
-        else frame = undefined;
-      };
-      frame = requestAnimationFrame(step);
-    };
-    const pause = () => {
-      stopFade();
-      playing.value = false;
-      fadeLevel.value = 1;
-      player.volume = volume.value / 100;
-    };
-    const pauseWhenHidden = () => {
-      if (document.hidden) {
-        player.pause();
-        pause();
-      }
-    };
-    player.volume = 0;
-    player.addEventListener('play', pauseWhenHidden);
-    player.addEventListener('playing', fadeIn);
-    player.addEventListener('pause', pause);
-    document.addEventListener('visibilitychange', pauseWhenHidden);
-    if (document.hidden) pauseWhenHidden();
-    else if (!player.paused) fadeIn();
-    else
-      void player.play().catch(() => {
-        playing.value = false;
-      });
-    cleanup(() => {
-      stopFade();
-      document.removeEventListener('visibilitychange', pauseWhenHidden);
-      player.removeEventListener('play', pauseWhenHidden);
-      player.removeEventListener('playing', fadeIn);
-      player.removeEventListener('pause', pause);
-      player.pause();
-    });
+    if (player) cleanup(connectPreview(player, playback));
   });
 
   // eslint-disable-next-line qwik/no-use-visible-task
@@ -106,7 +54,7 @@ export default component$<{
     });
     audio.value?.pause();
     preview.value = undefined;
-    playing.value = false;
+    playback.playing = false;
     elapsed.value = 0;
     duration.value = 0;
     playbackError.value = false;
@@ -153,15 +101,6 @@ export default component$<{
             preload="none"
             class="hidden"
             aria-label="Song preview"
-            onPlay$={(_, player) => {
-              playing.value = !document.hidden && !player.paused;
-            }}
-            onPause$={() => {
-              playing.value = false;
-            }}
-            onEnded$={() => {
-              playing.value = false;
-            }}
             onTimeUpdate$={(_, player) => {
               elapsed.value = player.currentTime;
             }}
@@ -172,7 +111,7 @@ export default component$<{
             }}
             onError$={() => {
               playbackError.value = true;
-              playing.value = false;
+              playback.playing = false;
             }}
           />
           {props.showProgress && (
@@ -214,7 +153,7 @@ export default component$<{
             <button
               type="button"
               class="lum-btn lum-bg-violet-500/20 rounded-lum-4 shrink-0 p-2 text-violet-200"
-              aria-label={playing.value ? 'Pause preview' : 'Play preview'}
+              aria-label={playback.playing ? 'Pause preview' : 'Play preview'}
               disabled={playbackError.value}
               onClick$={async () => {
                 const player = audio.value;
@@ -224,15 +163,15 @@ export default component$<{
                   try {
                     await player.play();
                   } catch {
-                    playing.value = false;
+                    playback.playing = false;
                   }
                 }
               }}
             >
-              {playing.value ? <Pause size={18} /> : <Play size={18} />}
+              {playback.playing ? <Pause size={18} /> : <Play size={18} />}
             </button>
             <span class="shrink-0 text-gray-300" aria-hidden="true">
-              {volume.value === 0 ? (
+              {playback.volume === 0 ? (
                 <VolumeX size={16} />
               ) : (
                 <Volume2 size={16} />
@@ -240,16 +179,16 @@ export default component$<{
             </span>
             <RangeInput
               aria-label="Preview volume"
-              aria-valuetext={`${volume.value}%`}
+              aria-valuetext={`${playback.volume}%`}
               min={0}
               max={100}
               step={1}
-              value={volume.value}
+              value={playback.volume}
               outerProps={{ class: 'w-24 sm:w-28' }}
               onInput$={(_, input) => {
-                volume.value = Number(input.value);
+                playback.volume = Number(input.value);
                 if (audio.value)
-                  audio.value.volume = (volume.value / 100) * fadeLevel.value;
+                  audio.value.volume = (playback.volume / 100) * playback.fade;
               }}
             />
           </div>
