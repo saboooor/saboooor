@@ -13,6 +13,7 @@ export default component$(() => {
   const loc = useLocation();
   const hidden = useSignal(false);
   const onMusicPage = /^\/me\/music(?:\/|$)/.test(loc.url.pathname);
+  const onHomePage = loc.url.pathname === '/me' || loc.url.pathname === '/me/';
   const activities: MusicActivity[] = discord.value?.activities || [];
   const avatar = discord.value?.discord_user.avatar;
   const visibleActivities = activities.filter(
@@ -27,7 +28,7 @@ export default component$(() => {
   return (
     <>
       {showActivityBar && (
-        <div class="relative z-40 w-full px-4 pt-5 md:fixed md:top-5 md:pt-0">
+        <div class="relative z-40 w-full px-4 pt-5 md:fixed md:top-5 md:px-24 md:pt-0">
           <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-center gap-2">
             <div class="rounded-lum-4 lum-grad-bg-yellow-950/0 relative h-16 w-16">
               <img
@@ -65,6 +66,9 @@ export default component$(() => {
               />
             )}
             <button
+              type="button"
+              aria-label={hidden.value ? 'Show activities' : 'Hide activities'}
+              aria-expanded={!hidden.value}
               class="lum-btn rounded-lum-4 lum-grad-bg-gray-900/50 hover:lum-bg-gray-800 p-3 drop-shadow-2xl backdrop-blur-lg"
               onClick$={() => (hidden.value = !hidden.value)}
             >
@@ -81,14 +85,17 @@ export default component$(() => {
         </div>
       )}
       <Slot />
-      <div class="pointer-events-none fixed bottom-5 z-50 flex w-full justify-center">
+      <nav
+        aria-label="Personal pages"
+        class="pointer-events-none fixed bottom-5 z-50 flex w-full justify-center max-sm:pr-16"
+      >
         <div class="lum-grad-bg-gray-900 rounded-lum pointer-events-auto flex items-center gap-1 p-1">
           <Link
             href="/me"
+            aria-current={onHomePage ? 'page' : undefined}
             class={{
               'lum-btn lum-bg-transparent rounded-r-lg text-gray-200': true,
-              'lum-grad-bg-lum-accent hover:lum-bg-lum-accent':
-                loc.url.pathname === '/me' || loc.url.pathname === '/me/',
+              'lum-grad-bg-lum-accent hover:lum-bg-lum-accent': onHomePage,
             }}
           >
             <Balloon />
@@ -96,17 +103,17 @@ export default component$(() => {
           </Link>
           <Link
             href="/me/music"
+            aria-current={onMusicPage ? 'page' : undefined}
             class={{
               'lum-btn lum-bg-transparent rounded-l-lg text-gray-200': true,
-              'lum-grad-bg-lum-accent hover:lum-bg-lum-accent':
-                loc.url.pathname.includes('/me/music'),
+              'lum-grad-bg-lum-accent hover:lum-bg-lum-accent': onMusicPage,
             }}
           >
             <Music />
             music
           </Link>
         </div>
-      </div>
+      </nav>
     </>
   );
 });

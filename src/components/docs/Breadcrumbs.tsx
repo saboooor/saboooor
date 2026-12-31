@@ -10,13 +10,13 @@ import Book from 'lucide-icons-qwik/icons/Book';
 import Home from 'lucide-icons-qwik/icons/Home';
 import ChevronRight from 'lucide-icons-qwik/icons/ChevronRight';
 import ChevronDown from 'lucide-icons-qwik/icons/ChevronDown';
-import type { MenuItem } from '.';
+import { type MenuItem, type SidebarState, toggleSidebar } from '.';
 import { MenuItems } from './Menuitems';
 
 interface BreadcrumbProps {
   items: MenuItem[];
   pathname: string;
-  sideMenuOpen: Signal<boolean>;
+  sideMenuOpen: Signal<SidebarState>;
 }
 
 export const Breadcrumbs = component$(
@@ -76,12 +76,15 @@ export const Breadcrumbs = component$(
           id="docs-menu-toggle"
           type="button"
           aria-label="Toggle documentation menu"
-          aria-expanded={sideMenuOpen.value}
+          aria-expanded={!!sideMenuOpen.value}
           aria-controls="docs-sidebar"
           class="lum-btn lum-bg-transparent rounded-lum-1 shrink-0 p-2 lg:hidden"
-          onClick$={() => {
+          onClick$={(event) => {
             opened.value = undefined;
-            sideMenuOpen.value = !sideMenuOpen.value;
+            sideMenuOpen.value = toggleSidebar(
+              sideMenuOpen.value,
+              event.detail
+            );
           }}
         >
           <Book size={19} />
@@ -150,9 +153,14 @@ export const Breadcrumbs = component$(
               <div
                 id="docs-choices"
                 aria-labelledby={`docs-crumb-${index}`}
-                class="lum-card lum-grad-bg-gray-900 absolute top-full left-0 mt-2 max-h-[min(24rem,60dvh)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain p-2 shadow-xl"
+                class="lum-card lum-grad-bg-gray-900 absolute top-full left-0 mt-2 max-h-[min(24rem,100dvh-11rem)] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-contain p-2 shadow-xl"
               >
-                <MenuItems items={choices} pathname={pathname} nested />
+                <MenuItems
+                  items={choices}
+                  pathname={pathname}
+                  onClick$={close}
+                  nested
+                />
               </div>
             )}
           </div>

@@ -4,7 +4,7 @@ import { DocsSidebar } from '~/components/docs/SideBar';
 import { Breadcrumbs } from '~/components/docs/Breadcrumbs';
 import Contributors from '~/components/docs/Contributors';
 import { OnThisPage } from '~/components/docs/ThisPage';
-import { buildMenu } from '~/components/docs';
+import { buildMenu, type SidebarState } from '~/components/docs';
 
 type MDX = {
   title: string;
@@ -48,7 +48,7 @@ export const getMarkdownItems = async () => {
 export const useMarkdownItems = routeLoader$(() => getMarkdownItems());
 
 export default component$(() => {
-  const sideMenuOpen = useSignal(false);
+  const sideMenuOpen = useSignal<SidebarState>(false);
   const pages = useMarkdownItems();
   const items = useComputed$(() => buildMenu(pages.value));
   const { url } = useLocation();

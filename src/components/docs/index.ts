@@ -1,5 +1,17 @@
 import type { MarkdownItems } from '~/routes/docs/layout';
 
+export type SidebarState = false | 'keyboard' | 'pointer';
+
+export function toggleSidebar(
+  state: SidebarState,
+  clickCount: number
+): SidebarState {
+  if (state) return false;
+  // Keyboard and assistive activations have no pointer clicks. Focus styling
+  // can still reflect a previous keyboard interaction on the same button.
+  return clickCount === 0 ? 'keyboard' : 'pointer';
+}
+
 export type MenuItem = {
   text: string;
   path: string;

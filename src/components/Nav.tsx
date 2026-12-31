@@ -10,6 +10,7 @@ export const Nav = component$(() => {
   const loc = useLocation();
   const opened = useSignal(false);
   const trigger = useSignal<HTMLButtonElement>();
+  const menu = useSignal<HTMLElement>();
 
   useOnDocument(
     'click',
@@ -50,30 +51,27 @@ export const Nav = component$(() => {
         aria-expanded={opened.value}
         aria-controls="site-navigation"
         class="lum-btn lum-grad-bg-gray-900/50 mt-2 p-2 backdrop-blur-lg sm:p-4 md:mt-0"
-        onClick$={() => (opened.value = !opened.value)}
+        onClick$={() => {
+          // A short window may have scrolled past all the site links.
+          if (!opened.value)
+            menu.value?.scrollTo({ top: 0, behavior: 'instant' });
+          opened.value = !opened.value;
+        }}
       >
         <Menu size={32} />
       </button>
       <nav
+        ref={menu}
         id="site-navigation"
         aria-label="Main navigation"
         inert={!opened.value}
         class={{
-          'absolute right-0 bottom-full flex max-h-[calc(100dvh-7rem)] flex-col gap-1 overflow-y-auto overscroll-contain transition-[opacity,translate] md:top-full md:bottom-auto md:mt-2 md:flex-col-reverse': true,
+          'absolute right-0 bottom-full flex max-h-[calc(100dvh-7rem)] flex-col gap-1 overflow-y-auto overscroll-contain transition-[opacity,translate] md:top-full md:bottom-auto md:mt-2': true,
           'pointer-events-none invisible translate-y-2 opacity-0 md:-translate-y-2':
             !opened.value,
         }}
       >
-        <div class="lum-card lum-grad-bg-gray-900/50 flex gap-1 p-1 backdrop-blur-lg">
-          <Socials
-            class="rounded-lum-1"
-            addLabels="right"
-            color
-            size={18}
-            idPrefix="nav"
-          />
-        </div>
-        <div class="lum-card lum-grad-bg-gray-900/50 flex gap-1 p-1 backdrop-blur-lg">
+        <div class="lum-card lum-grad-bg-gray-900/50 flex shrink-0 gap-1 p-1 backdrop-blur-lg">
           <Link
             href="/"
             aria-current={loc.url.pathname === '/' ? 'page' : undefined}
@@ -114,6 +112,15 @@ export const Nav = component$(() => {
             <Balloon size={18} />
             Personal
           </Link>
+        </div>
+        <div class="lum-card lum-grad-bg-gray-900/50 flex shrink-0 gap-1 p-1 backdrop-blur-lg">
+          <Socials
+            class="rounded-lum-1"
+            addLabels="right"
+            color
+            size={18}
+            idPrefix="nav"
+          />
         </div>
       </nav>
     </div>

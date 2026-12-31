@@ -11,12 +11,12 @@ import { Link } from '@qwik.dev/router';
 import { Label } from '@luminescent/ui-qwik';
 import Book from 'lucide-icons-qwik/icons/Book';
 import Search from 'lucide-icons-qwik/icons/Search';
-import { type MenuItem, searchGuides } from '.';
+import { type MenuItem, type SidebarState, searchGuides } from '.';
 import { MenuItems } from './Menuitems';
 import type { MarkdownItems } from '~/routes/docs/layout';
 
 interface SidebarProps {
-  sideMenuOpen: Signal<boolean>;
+  sideMenuOpen: Signal<SidebarState>;
   items: MenuItem[];
   pages: MarkdownItems;
   pathname: string;
@@ -25,6 +25,7 @@ interface SidebarProps {
 export const DocsSidebar = component$(
   ({ sideMenuOpen, items, pages, pathname }: SidebarProps) => {
     const panel = useSignal<HTMLElement>();
+    const search = useSignal<HTMLInputElement>();
     const query = useSignal('');
     const searching = !!query.value.trim();
     const results = searching ? searchGuides(pages, query.value) : [];
@@ -41,7 +42,17 @@ export const DocsSidebar = component$(
     });
 
     // oxlint-disable-next-line qwik/no-use-visible-task
-    useVisibleTask$(() => {
+    useVisibleTask$(({ track }) => {
+      const open = track(() => sideMenuOpen.value);
+      // On touch, leave the software keyboard closed until search is tapped.
+      if (
+        open === 'keyboard' &&
+        document.activeElement?.id === 'docs-menu-toggle'
+      ) {
+        if (panel.value) panel.value.scrollTop = 0;
+        search.value?.focus({ preventScroll: true });
+        return;
+      }
       try {
         if (panel.value)
           panel.value.scrollTop =
@@ -57,7 +68,7 @@ export const DocsSidebar = component$(
       })
     );
     useOnDocument(
-      'click',
+      ['click', 'focusin'],
       $((event) => {
         if (!sideMenuOpen.value) return;
         if (
@@ -105,6 +116,7 @@ export const DocsSidebar = component$(
           />
           <input
             id="docs-search"
+            ref={search}
             type="search"
             class="lum-input lum-btn-p-1 w-full min-w-0 pl-9!"
             placeholder="Search guides..."

@@ -1,5 +1,13 @@
 import { expect, test } from 'vite-plus/test';
-import { buildMenu, searchGuides } from './index';
+import { buildMenu, searchGuides, toggleSidebar } from './index';
+
+test('a tap after keyboard dismissal does not request focus for search', () => {
+  const first = toggleSidebar(false, 0);
+  expect(first).toBe('keyboard');
+  const closed = toggleSidebar(first, 0);
+  expect(closed).toBe(false);
+  expect(toggleSidebar(closed, 1)).toBe('pointer');
+});
 
 const pages = {
   '/docs/servers/file-transfer/': {
